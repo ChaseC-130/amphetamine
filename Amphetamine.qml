@@ -523,7 +523,7 @@ Panel {
           InfoRow {
             visible: root.lidPresent
             label: "Lid"
-            value: root.lidState === "closed" ? "Closed" : "Open"
+            value: root.lidState === "closed" ? "Closed" : root.lidState === "open" ? "Open" : "Unknown"
           }
 
           InfoRow {
