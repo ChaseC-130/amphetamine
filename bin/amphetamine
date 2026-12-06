@@ -205,16 +205,39 @@ notify() {
 # ---------------------------------------------------------------- hardware
 
 lid_present() {
-  compgen -G "/proc/acpi/button/lid/*/state" >/dev/null 2>&1
-}
+  compgen -G "/proc/acpi/button/lid/*/state" >/dev/null && return 0
 
-lid_closed() {
-  local state
-  for state in /proc/acpi/button/lid/*/state; do
-    [[ -r $state ]] || continue
-    [[ $(<"$state") == *closed* ]] && return 0
+  local path mask
+  for path in /sys/class/input/event*/device/capabilities/sw; do
+    [[ -r $path ]] && read -r mask <"$path" || continue
+    # SW_LID is bit zero of the rightmost hex word in the switch bitmap.
+    [[ $mask == *[13579bBdDfF] ]] && return 0
   done
   return 1
+}
+
+# Called for a detected lid. A switch capability describes presence, not state.
+read_lid_state() {
+  local path key value open=false
+  for path in /proc/acpi/button/lid/*/state; do
+    [[ -r $path ]] && read -r key value <"$path" || continue
+    case "$key $value" in
+      "state: closed") echo closed; return ;;
+      "state: open") open=true ;;
+    esac
+  done
+  if [[ $open == true ]]; then
+    echo open
+    return
+  fi
+
+  value=$(busctl --system get-property org.freedesktop.login1 /org/freedesktop/login1 \
+    org.freedesktop.login1.Manager LidClosed 2>/dev/null) || value=""
+  case $value in
+    "b true") echo closed ;;
+    "b false") echo open ;;
+    *) echo unknown ;;
+  esac
 }
 
 omarchy_shell_running() {
@@ -443,7 +466,7 @@ lid_closed_ticks=0
 # One pass of the lid watch. Called on every poll while a session is running
 # with displayOffOnLidClose set.
 lid_tick() {
-  if ! lid_closed; then
+  if [[ $(read_lid_state) != closed ]]; then
     restore_display
     lid_closed_ticks=0
     return
@@ -679,12 +702,12 @@ capabilities_json() {
   config_ready
   local lid_state="absent"
   if lid_present; then
-    lid_closed && lid_state="closed" || lid_state="open"
+    lid_state=$(read_lid_state)
   fi
 
   jq -n \
     --arg version "$APP_VERSION" \
-    --argjson lidPresent "$(lid_present && echo true || echo false)" \
+    --argjson lidPresent "$([[ $lid_state != absent ]] && echo true || echo false)" \
     --arg lidState "$lid_state" \
     --argjson laptop "$(is_laptop && echo true || echo false)" \
     --arg internalDisplay "$(internal_display || true)" \
@@ -770,7 +793,7 @@ show_info() {
   echo
   echo "Hardware"
   printf '  %-22s %s\n' "Laptop" "${yn[$(is_laptop && echo 1 || echo 0)]}"
-  printf '  %-22s %s\n' "Lid sensor" "$(lid_present && { lid_closed && echo "present (closed)" || echo "present (open)"; } || echo "none")"
+  printf '  %-22s %s\n' "Lid sensor" "$(if lid_present; then echo "present ($(read_lid_state))"; else echo none; fi)"
   printf '  %-22s %s\n' "Internal display" "$(internal_display || echo "not detected")"
   printf '  %-22s %s\n' "External displays" "$(external_displays | paste -sd, - | sed 's/^$/none/')"
   printf '  %-22s %s\n' "Display power control" "$(display_control)"

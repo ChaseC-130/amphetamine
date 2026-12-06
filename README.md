@@ -180,8 +180,10 @@ omarchy-shell amphetamine toggle
    `logind` lock. No `logind.conf` edits, no root, and the lock is released the
    moment the session process exits — including if it is killed.
 
-2. **The lid watch.** The session process is its own process group and polls
-   `/proc/acpi/button/lid/*/state`. When the lid shuts it powers the built-in
+2. **The lid watch.** The session process polls `/proc/acpi/button/lid/*/state`
+   on ACPI machines. It also recognizes lid switches advertised by Linux input
+   devices and reads logind's `LidClosed` property when ACPI has no usable state.
+   Only a confirmed closed lid powers the built-in
    panel down through `hyprctl dispatch` (or `wlopm`), and re-asserts that for a
    few seconds afterwards, because Omarchy's own lid hook re-enables the output
    a beat after the switch fires. Open the lid and the panel comes back.
